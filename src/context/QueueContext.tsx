@@ -36,6 +36,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   const [liveAlertCount, setLiveAlertCount] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [lastSyncedAt, setLastSyncedAt] = useState(() => Date.now());
+  const [refreshToken, setRefreshToken] = useState(0);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -79,7 +80,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       });
 
     return () => controller.abort();
-  }, [query]);
+  }, [query, refreshToken]);
 
   const handleIncomingAlert = (event: LiveAlertEvent) => {
     setLiveAlertCount((count) => count + 1);
@@ -99,10 +100,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   };
 
   const refresh = () => {
-    incidentApi.searchIncidents(query).then((results) => {
-      setIncidents(results);
-      setLastSyncedAt(Date.now());
-    });
+    setRefreshToken((n) => n + 1);
   };
 
   useEffect(() => {
