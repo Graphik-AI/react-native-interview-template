@@ -60,12 +60,25 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
+
     setIsLoading(true);
-    incidentApi.searchIncidents(query).then((results) => {
-      setIncidents(results);
-      setLastSyncedAt(Date.now());
-      setIsLoading(false);
-    });
+
+    incidentApi
+      .searchIncidents(query, { signal: controller.signal })
+      .then((results) => {
+        setIncidents(results);
+        setLastSyncedAt(Date.now());
+        setIsLoading(false);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof Error && error.name === 'AbortError') {
+          return;
+        }
+        setIsLoading(false);
+      });
+
+    return () => controller.abort();
   }, [query]);
 
   const handleIncomingAlert = (event: LiveAlertEvent) => {
