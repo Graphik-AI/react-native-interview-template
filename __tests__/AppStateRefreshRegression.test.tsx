@@ -56,3 +56,26 @@ describe('returning to the app', () => {
     expect(screen.queryByTestId('incident-row-INC-002')).toBeNull();
   });
 });
+
+test('does not subscribe to the alert feed again on each return', async () => {
+  const { unmount } = await render(<IncidentQueueScreen />);
+  await advanceTimers(100);
+
+  const onAppStateChange = getAppStateHandler();
+  await act(async () => {
+    onAppStateChange('background');
+    onAppStateChange('active');
+    onAppStateChange('background');
+    onAppStateChange('active');
+  });
+
+  expect(alertFeed.getListenerCount()).toBe(1);
+
+  await act(async () => {
+    alertFeed.emit({ eventId: 'e1', incidentId: 'INC-001', deltaAlerts: 1, timestamp: Date.now() });
+  });
+  expect(screen.getByTestId('live-alert-count')).toHaveTextContent('1');
+
+  await unmount();
+  expect(alertFeed.getListenerCount()).toBe(0);
+});

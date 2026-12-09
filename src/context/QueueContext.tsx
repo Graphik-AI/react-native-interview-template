@@ -1,11 +1,21 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { AppState } from 'react-native';
-import { alertFeed } from '../services/alertFeed';
-import { incidentApi } from '../services/incidentApi';
-import type { Incident, LiveAlertEvent, SeverityFilter } from '../types/incident';
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
+import { AppState } from "react-native";
+import { alertFeed } from "../services/alertFeed";
+import { incidentApi } from "../services/incidentApi";
+import type {
+  Incident,
+  LiveAlertEvent,
+  SeverityFilter,
+} from "../types/incident";
 
-export const BOOKMARKS_STORAGE_KEY = 'incident_queue:bookmarks';
+export const BOOKMARKS_STORAGE_KEY = "incident_queue:bookmarks";
 
 interface QueueContextValue {
   incidents: Incident[];
@@ -27,10 +37,12 @@ interface QueueContextValue {
 const QueueContext = createContext<QueueContextValue | null>(null);
 
 export function QueueProvider({ children }: { children: ReactNode }) {
-  const [incidents, setIncidents] = useState<Incident[]>(() => incidentApi.getSeedIncidents());
+  const [incidents, setIncidents] = useState<Incident[]>(() =>
+    incidentApi.getSeedIncidents(),
+  );
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
-  const [query, setQuery] = useState('');
-  const [severity, setSeverity] = useState<SeverityFilter>('ALL');
+  const [query, setQuery] = useState("");
+  const [severity, setSeverity] = useState<SeverityFilter>("ALL");
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [liveAlertCount, setLiveAlertCount] = useState(0);
@@ -73,7 +85,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         setIsLoading(false);
       })
       .catch((error: unknown) => {
-        if (error instanceof Error && error.name === 'AbortError') {
+        if (error instanceof Error && error.name === "AbortError") {
           return;
         }
         setIsLoading(false);
@@ -104,19 +116,27 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
-    const connectFeed = () => {
-      alertFeed.subscribe((event) => handleIncomingAlert(event));
-      alertFeed.start();
+    const unsubscribe = alertFeed.subscribe((event) =>
+      handleIncomingAlert(event),
+    );
+    alertFeed.start();
+
+    return () => {
+      unsubscribe();
+      alertFeed.stop();
     };
+  }, []);
 
-    connectFeed();
-
-    AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') {
-        connectFeed();
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
         refresh();
       }
     });
+
+    return () => {
+      subscription.remove();
+    };
   }, []);
 
   const toggleBookmark = async (id: string) => {
@@ -156,7 +176,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
 export function useQueue(): QueueContextValue {
   const ctx = useContext(QueueContext);
   if (!ctx) {
-    throw new Error('useQueue must be used within a QueueProvider');
+    throw new Error("useQueue must be used within a QueueProvider");
   }
   return ctx;
 }
