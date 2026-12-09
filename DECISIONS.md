@@ -64,9 +64,34 @@ The same code had no error handling. If a search failed, the "Searching..." labe
 
 **How I verified the fix:** `__tests__/BookmarkRegression.test.tsx` has two tests, one for quick taps and one for tapping while loading. Each checks both the Saved counter on screen and the list in storage. Both fail on the old code and pass with the fix. I also checked that the second test catches mistakes in the fix: it fails if the "wait until loaded" check is removed, or if the merge is replaced with a plain replace.
 
+### Ticket 2: Expanded notes show up on the wrong incident
+
+**What happened:** I expanded INC-001 and typed the note `db is down`. Then I tapped the P2 filter. INC-001 disappeared, as expected, but INC-002 now showed as expanded, with `db is down` in its note box.
+
+**Why:** FlashList does not create a new row for every incident. To save work, it reuses rows that are already on screen and gives them a different incident to show. The row kept its "expanded" flag and its draft note in its own `useState`, so that state belonged to the reused row, not to the incident. When the row was given INC-002, it still had INC-001's open state and note. Scrolling causes the same thing, because FlashList also reuses rows as they scroll off screen.
+
+**How I reproduced it:** In the tests, the FlashList mock in `jest.setup.js` reuses rows by their position in the list, as the real list does. INC-001 is first in the list. The P2 filter hides it, so INC-002 moves into first place and gets INC-001's old row.
+
+**How I fixed it:** I moved the expanded flags and draft notes out of the row and into a small zustand store (`src/store/incidentUiStore.ts`). The store keeps them by incident id, for example `drafts["INC-001"] = "db is down"`. Each row reads only the values for its own incident, so whichever row shows INC-002 looks up INC-002's own state, which is empty.
+
+**How I verified the fix:** `__tests__/RowStateRegression.test.tsx` expands INC-001, types a note, applies the P2 filter and checks that INC-002 is not expanded. It then goes back to all incidents and checks that INC-001 is still expanded with its own note. It fails on the old code and passes with the fix.
+
 ## 2. State architecture and render isolation
 
 How did you restructure state, context/store subscriptions, and list rows to eliminate unnecessary re-renders and FlashList cell state leaks?
+
+### Expanded rows and draft notes
+
+Expanded rows and draft notes now live in a small zustand store, kept by incident id, instead of inside each row. This fixes ticket 2, because the state belongs to the incident and not to whichever row FlashList happens to reuse.
+
+Each row subscribes to only its own values, with selectors like `state.drafts[incident.id]`. When the store changes, each row compares its value with the previous one and re-renders only if it changed. Typing in one note re-renders only that row.
+
+I considered two other options:
+
+- **React context.** It would also fix the bug, but context sends every change to every component that reads it. Typing one letter in a note would re-render the whole screen and every visible row.
+- **FlashList's `useRecyclingState`.** It resets a row's state when the row is given a new incident. That stops the wrong note from showing up, but it also throws away a half-written note as soon as the row scrolls off screen. Losing an on-call engineer's notes is worse than the original bug.
+
+The store is one shared object for the whole app, which is fine for a one-screen app. Tests reset it before each test, so one test's notes can't leak into the next. Draft notes are kept in memory only, as before: they are not saved when the app is closed.
 
 ## 3. Async safety and optimistic updates
 
