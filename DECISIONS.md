@@ -32,6 +32,38 @@ The same code had no error handling. If a search failed, the "Searching..." labe
 
 **How I verified the fix:** `__tests__/AppStateRefreshRegression.test.tsx` searches `auth`, picks P1, fakes leaving and coming back to the app, and checks that the auth P1 incident (INC-003) is still shown and the payment one (INC-001) doesn't come back. It fails on the old code and passes with the fix.
 
+### Found while fixing ticket 5: live alerts counted two or three times
+
+**What happened:** Each time I left the app and came back, every live alert was counted one more time. After two returns, a single alert added 3 to the live alert counter.
+
+**Why:** The same listener as in ticket 5 also reconnected the alert feed whenever the app came back. Reconnecting called `alertFeed.subscribe(...)` again, which added another listener, and the old ones were never removed. Nothing was cleaned up when the screen closed either: the app-state listener stayed registered and the feed kept running.
+
+**How I reproduced it:** In a test, I left and returned to the app twice. `alertFeed.getListenerCount()` was 3 instead of 1, and one alert showed `3` in the live alert counter. After the screen closed there were still 3 listeners.
+
+**How I fixed it:** I split the code into two effects, each with a cleanup. The first subscribes to the alert feed once, and unsubscribes and stops the feed when the screen closes. The second listens for the app coming back and only calls `refresh()`. It no longer reconnects the feed, because the feed never disconnects while the screen is open. It removes its listener when the screen closes.
+
+**How I verified the fix:** A second test in `__tests__/AppStateRefreshRegression.test.tsx` checks that there is 1 listener after two returns, that one alert counts as 1, and that there are 0 listeners after the screen closes. It fails on the old code and passes with the fix.
+
+### Ticket 4: Bookmarks disappear on rapid taps
+
+**What happened:** When I tapped Save on three incidents quickly, only one stayed saved. Tapping Save right after the app opened could also lose the bookmark.
+
+**Why:** There were two causes, both in `QueueContext.tsx`.
+
+- Each tap read the saved list from storage, added or removed the incident, and wrote the list back. Reading storage takes a moment, so quick taps all read the same old list before any of them had written. Each write then replaced the one before it, and only the last tap survived.
+- When the app opens, it loads the saved list from storage. When that load finished, it replaced the list in memory, so a tap made while it was still loading was wiped out.
+
+**How I reproduced it:** In a test, I tapped Save on INC-001, INC-002 and INC-003 without waiting in between. Storage ended up holding only `["INC-003"]`, and the Saved counter never reached 3. For the launch case, a second test makes the first storage read slow (200 ms) and taps Save while it is still loading. When loading finished, the tap disappeared from the screen.
+
+**How I fixed it:** The list in memory is now the one source of truth.
+
+- A tap updates the list in memory right away with `setBookmarkedIds((current) => ...)`. React passes in the newest list, including taps that are not on screen yet, so quick taps build on each other instead of overwriting each other.
+- A separate effect saves the whole list to storage every time it changes.
+- At launch, the saved list is merged with any taps made while loading, instead of replacing them.
+- Nothing is saved until loading has finished. Otherwise the empty list the app starts with would overwrite the saved bookmarks.
+
+**How I verified the fix:** `__tests__/BookmarkRegression.test.tsx` has two tests, one for quick taps and one for tapping while loading. Each checks both the Saved counter on screen and the list in storage. Both fail on the old code and pass with the fix. I also checked that the second test catches mistakes in the fix: it fails if the "wait until loaded" check is removed, or if the merge is replaced with a plain replace.
+
 ## 2. State architecture and render isolation
 
 How did you restructure state, context/store subscriptions, and list rows to eliminate unnecessary re-renders and FlashList cell state leaks?
@@ -47,6 +79,14 @@ Each search now gets its own cancel handle (`AbortController`). When the user ty
 A cancelled search ends with an `AbortError`. That is expected, so the code ignores it. Any other error is a real failure, so the code turns off the "Searching..." label.
 
 I chose cancelling over debouncing (waiting until the user stops typing). Debouncing would make the problem rarer, but a slow response could still arrive late and overwrite newer results. Cancelling makes that impossible.
+
+### Bookmarks
+
+Saving a bookmark no longer waits for storage. A tap updates the list in memory immediately, and an effect then writes the whole list to AsyncStorage. Every write holds the complete, latest list. AsyncStorage handles one operation at a time, in the order it receives them (it uses a serial queue on both iOS and Android), so the last write to finish is always the newest list.
+
+At launch, a tap made before the saved list has loaded is merged into it, not dropped. I chose merging over disabling the Save button until loading finishes, so a tap is never ignored.
+
+If a write fails, the screen still shows the right bookmarks, and the next change saves the whole list again. A failed write is not shown to the user yet.
 
 ## 4. AI usage note
 

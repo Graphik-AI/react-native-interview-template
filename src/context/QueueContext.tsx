@@ -30,7 +30,7 @@ interface QueueContextValue {
   liveAlertCount: number;
   now: number;
   lastSyncedAt: number;
-  toggleBookmark: (id: string) => Promise<void>;
+  toggleBookmark: (id: string) => void;
   refresh: () => void;
 }
 
@@ -49,6 +49,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   const [now, setNow] = useState(() => Date.now());
   const [lastSyncedAt, setLastSyncedAt] = useState(() => Date.now());
   const [refreshToken, setRefreshToken] = useState(0);
+  const [bookmarksLoaded, setBookmarksLoaded] = useState(false);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -58,19 +59,25 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    AsyncStorage.getItem(BOOKMARKS_STORAGE_KEY).then((raw) => {
-      if (raw) {
-        try {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) {
-            setBookmarkedIds(parsed);
-          }
-        } catch {
-          setBookmarkedIds([]);
+    AsyncStorage.getItem(BOOKMARKS_STORAGE_KEY)
+      .then((raw) => {
+        const parsed: unknown = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) {
+          setBookmarkedIds((current) => [...new Set([...parsed, ...current])]);
         }
-      }
-    });
+      })
+      .catch(() => {})
+      .finally(() => {
+        setBookmarksLoaded(true);
+      });
   }, []);
+
+  useEffect(() => {
+    if (!bookmarksLoaded) {
+      return;
+    }
+    AsyncStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(bookmarkedIds));
+  }, [bookmarkedIds, bookmarksLoaded]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -139,14 +146,12 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const toggleBookmark = async (id: string) => {
-    const raw = await AsyncStorage.getItem(BOOKMARKS_STORAGE_KEY);
-    const stored: string[] = raw ? JSON.parse(raw) : [];
-    const next = stored.includes(id)
-      ? stored.filter((existing) => existing !== id)
-      : [...stored, id];
-    await AsyncStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(next));
-    setBookmarkedIds(next);
+  const toggleBookmark = (id: string) => {
+    setBookmarkedIds((current) =>
+      current.includes(id)
+        ? current.filter((existing) => existing !== id)
+        : [...current, id],
+    );
   };
 
   return (
