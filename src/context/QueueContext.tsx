@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useState,
@@ -28,7 +29,6 @@ interface QueueContextValue {
   setBookmarkedOnly: (next: boolean) => void;
   isLoading: boolean;
   liveAlertCount: number;
-  now: number;
   lastSyncedAt: number;
   toggleBookmark: (id: string) => void;
   refresh: () => void;
@@ -46,17 +46,10 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [liveAlertCount, setLiveAlertCount] = useState(0);
-  const [now, setNow] = useState(() => Date.now());
   const [lastSyncedAt, setLastSyncedAt] = useState(() => Date.now());
   const [refreshToken, setRefreshToken] = useState(0);
   const [bookmarksLoaded, setBookmarksLoaded] = useState(false);
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     AsyncStorage.getItem(BOOKMARKS_STORAGE_KEY)
@@ -146,13 +139,13 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const toggleBookmark = (id: string) => {
+  const toggleBookmark = useCallback((id: string) => {
     setBookmarkedIds((current) =>
       current.includes(id)
         ? current.filter((existing) => existing !== id)
         : [...current, id],
     );
-  };
+  }, []);
 
   return (
     <QueueContext.Provider
@@ -167,7 +160,6 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         setBookmarkedOnly,
         isLoading,
         liveAlertCount,
-        now,
         lastSyncedAt,
         toggleBookmark,
         refresh,

@@ -1,14 +1,18 @@
+import { memo } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { useQueue } from "../context/QueueContext";
 import { useIncidentUiStore } from "../store/incidentUiStore";
 import type { Incident } from "../types/incident";
 
 interface IncidentRowProps {
   incident: Incident;
+  bookmarked: boolean;
+  onToggleBookmark: (id: string) => void;
 }
-
-export function IncidentRow({ incident }: IncidentRowProps) {
-  const { bookmarkedIds, toggleBookmark } = useQueue();
+export const IncidentRow = memo(function IncidentRow({
+  incident,
+  bookmarked,
+  onToggleBookmark,
+}: IncidentRowProps) {
   const expanded = useIncidentUiStore(
     (state) => state.expanded[incident.id] ?? false,
   );
@@ -18,7 +22,6 @@ export function IncidentRow({ incident }: IncidentRowProps) {
   const toggleExpanded = useIncidentUiStore((state) => state.toggleExpanded);
   const setDraft = useIncidentUiStore((state) => state.setDraft);
 
-  const bookmarked = bookmarkedIds.includes(incident.id);
 
   return (
     <View style={styles.card} testID={`incident-row-${incident.id}`}>
@@ -60,9 +63,8 @@ export function IncidentRow({ incident }: IncidentRowProps) {
               ? `Remove bookmark ${incident.id}`
               : `Bookmark ${incident.id}`
           }
-          onPress={() => {
-            void toggleBookmark(incident.id);
-          }}
+          onPress={() => onToggleBookmark(incident.id)}
+
           style={[styles.bookmarkBtn, bookmarked && styles.bookmarkBtnActive]}
           hitSlop={8}
         >
@@ -112,7 +114,7 @@ export function IncidentRow({ incident }: IncidentRowProps) {
       ) : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {

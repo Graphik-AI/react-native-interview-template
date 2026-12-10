@@ -76,6 +76,26 @@ The same code had no error handling. If a search failed, the "Searching..." labe
 
 **How I verified the fix:** `__tests__/RowStateRegression.test.tsx` expands INC-001, types a note, applies the P2 filter and checks that INC-002 is not expanded. It then goes back to all incidents and checks that INC-001 is still expanded with its own note. It fails on the old code and passes with the fix.
 
+### Ticket 3: Constant stutter and jank
+
+**What happened:** The list re-rendered once a second even when nothing was happening, and tapping Save on one incident re-rendered every row.
+
+**Why:** Two things worked together.
+
+- The context held a clock, `now`, that changed every second. It was only used for the "Synced 3s ago" text in the header, but because it was part of the context value, every component that read the context re-rendered every second.
+- Every row called `useQueue()` to get the bookmark list. That subscribed every row to every change in the context: the clock, the search text, live alerts and bookmarks. So a single Save tap re-rendered all rows.
+
+**How I reproduced it:** `__tests__/RenderIsolation.test.tsx` uses `jest.mock` to wrap the real row in a counter, so it can count how many times each row renders. On the old code, all 60 rows re-rendered on every clock tick while the app was idle, and all 60 re-rendered when I tapped Save on INC-002.
+
+**How I fixed it:**
+
+- I moved the clock out of the context into a small `SyncStatus` component in the screen, so only the "Synced ... ago" text re-renders every second.
+- Rows no longer read the context. The screen passes each row `bookmarked` (true or false) and `onToggleBookmark` as props.
+- I wrapped the row in `React.memo`, so a row re-renders only when its own props change.
+- `toggleBookmark` and `renderItem` use `useCallback`, and the filtered list uses `useMemo`, so they stay the same between renders. A function created again on every render would count as a changed prop and stop `memo` from skipping rows.
+
+**How I verified the fix:** With the fix, no row re-renders during 3 seconds of idle time while the "Synced" text keeps counting, and tapping Save re-renders only INC-002. Both tests fail on the old code and pass with the fix. The Save test also fails if `React.memo` is removed. It caught a real mistake while I was fixing this: I had left one `useQueue()` call in the row, and that alone made every row re-render again on Save.
+
 ## 2. State architecture and render isolation
 
 How did you restructure state, context/store subscriptions, and list rows to eliminate unnecessary re-renders and FlashList cell state leaks?
@@ -92,6 +112,20 @@ I considered two other options:
 - **FlashList's `useRecyclingState`.** It resets a row's state when the row is given a new incident. That stops the wrong note from showing up, but it also throws away a half-written note as soon as the row scrolls off screen. Losing an on-call engineer's notes is worse than the original bug.
 
 The store is one shared object for the whole app, which is fine for a one-screen app. Tests reset it before each test, so one test's notes can't leak into the next. Draft notes are kept in memory only, as before: they are not saved when the app is closed.
+
+### Row re-renders
+
+Before, every row read the whole context, and the context changed every second because of the clock. Now:
+
+- **The clock** lives in a small `SyncStatus` component and re-renders only its own line of text.
+- **Rows don't read the context.** Each row gets the incident, whether it is bookmarked, and the toggle function as props. Its expanded state and draft note come from the zustand store, by its own id.
+- **Rows are wrapped in `React.memo`**, and their props stay the same between renders unless they really changed: `toggleBookmark` and `renderItem` use `useCallback`, and the filtered list uses `useMemo`.
+
+So while idle, no rows re-render. Tapping Save re-renders only the tapped row. A live alert re-renders only the incident it updates, because only that incident object changes.
+
+The screen itself still re-renders when bookmarks, the search text or alerts change, because it needs those values for the filter, the "Saved (n)" count and the header. That is one cheap render, and the rows skip it. For the same reason I did not memoize the context value: once the clock was gone, the screen became the only component reading the context, and it needs every change.
+
+When new search results arrive, every row does re-render, because the API returns new copies of every incident. That is expected, since the list itself changed.
 
 ## 3. Async safety and optimistic updates
 
